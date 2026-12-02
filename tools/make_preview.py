@@ -3,7 +3,7 @@
 ダミー写真入りラフから確認用のPDF・PNGを作る（LibreOffice使用）。
 
 LibreOffice は縦書きと横書きの同一書体が同じ文書にあると横書きの文字順が乱れる
-不具合があるため、スライドを1枚ずつ別ファイルにして変換し、最後にPDFを結合する。
+不具合があるため、スライドを1枚ずつ別ファイルにし、縦書き部分だけ書体を差し替えて変換する。
 （PowerPoint 本体では問題は起きない）
 
 使い方:  python3 tools/make_preview.py <soffice.py のパス>
@@ -15,12 +15,26 @@ import sys
 import tempfile
 
 from pptx import Presentation
+from pptx.oxml.ns import qn
 from pypdf import PdfWriter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "02_ラフ", "治部邸パンフレット_ラフ_ダミー写真入り.pptx")
 OUT = os.path.join(ROOT, "02_ラフ", "preview")
 NAMES = ["1_外面_表4-表1", "2_中面_表2-表3"]
+
+
+def avoid_vertical_glyph_bug(prs):
+    """縦書きテキストだけ別書体（IPA明朝）にして、横書きの文字化けを防ぐ（確認用のみ）。"""
+    for slide in prs.slides:
+        for sh in slide.shapes:
+            if not sh.has_text_frame:
+                continue
+            body = sh.text_frame._txBody.find(qn("a:bodyPr"))
+            if body is None or body.get("vert") != "eaVert":
+                continue
+            for el in sh.text_frame._txBody.iter(qn("a:latin"), qn("a:ea")):
+                el.set("typeface", "IPAMincho")
 
 
 def main(soffice):
@@ -35,6 +49,7 @@ def main(soffice):
             if i != keep:
                 prs.part.drop_rel(sid.rId)
                 lst.remove(sid)
+        avoid_vertical_glyph_bug(prs)
         f = os.path.join(tmp, f"p{keep}.pptx")
         prs.save(f)
         subprocess.run([sys.executable, soffice, "--headless", "--convert-to",
