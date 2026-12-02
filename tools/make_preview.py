@@ -17,6 +17,7 @@ import tempfile
 from pptx import Presentation
 from pptx.oxml.ns import qn
 from pypdf import PdfWriter
+from pypdf.generic import RectangleObject
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "02_ラフ", "治部邸パンフレット_ラフ_ダミー写真入り.pptx")
@@ -64,6 +65,15 @@ def main(soffice):
     w = PdfWriter()
     for p in pdfs:
         w.append(p)
+    # スライドは四方に3 mmの塗り足しを含む。仕上がり寸法をPDFにも記録する。
+    bleed_pt = 3 * 72 / 25.4
+    for page in w.pages:
+        box = page.mediabox
+        page.bleedbox = RectangleObject(box)
+        page.trimbox = RectangleObject((
+            float(box.left) + bleed_pt, float(box.bottom) + bleed_pt,
+            float(box.right) - bleed_pt, float(box.top) - bleed_pt,
+        ))
     out_pdf = os.path.join(OUT, "治部邸パンフレット_ラフ_プレビュー.pdf")
     with open(out_pdf, "wb") as fh:
         w.write(fh)
