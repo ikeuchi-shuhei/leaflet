@@ -64,13 +64,15 @@ def rgb(h):
 
 
 # ------------------------------------------------------------------ テキスト
-def _set_font(run, face, size, color, bold=False):
+def _set_font(run, face, size, color, bold=False, spacing=None):
     f = run.font
     f.size = Pt(size)
     f.bold = bold
     f.color.rgb = rgb(color)
     rPr = run._r.get_or_add_rPr()
     rPr.set("lang", "ja-JP")
+    if spacing:
+        rPr.set("spc", str(int(spacing * 100)))  # 字間（pt）
     for tag in ("a:latin", "a:ea"):
         el = rPr.find(qn(tag))
         if el is None:
@@ -108,7 +110,7 @@ def text(slide, x, y, w, h, paras, *, face=GOTHIC, size=8.5, color=SUMI,
             r = p.add_run()
             r.text = t
             _set_font(r, o.get("face", face), o.get("size", size),
-                      o.get("color", color), o.get("bold", bold))
+                      o.get("color", color), o.get("bold", bold), o.get("spacing"))
     return tb
 
 
@@ -182,14 +184,19 @@ ROW_H = 7.2
 
 
 def info_table(slide, x, y, w, rows, *, label_w=22, value_align="l",
-               value_color=SUMI, value_bold=False, name="表"):
-    """生成りの縞の表。rows: [(項目, 内容 or [(text,opts)...])]。戻り値＝表の下端y。"""
+               value_color=SUMI, value_bold=False, name="表", stripes=None, spans=None):
+    """生成りの縞の表。rows: [(項目, 内容 or [(text,opts)...])]。戻り値＝表の下端y。
+    stripes: 行ごとの縞の有無（省略時は1行おき）。spans: {行番号: 結合する行数}（項目名だけを縦に結合）。"""
+    stripes = stripes or [i % 2 == 0 for i in range(len(rows))]
+    spans = spans or {}
+    for i in range(len(rows)):  # 縞を先に描き、文字が縞に隠れないようにする
+        if stripes[i]:
+            rect(slide, x, y + i * ROW_H, w, ROW_H, KINARI, name=f"{name}_行{i+1}")
     for i, (a, b) in enumerate(rows):
         yy = y + i * ROW_H
-        if i % 2 == 0:
-            rect(slide, x, yy, w, ROW_H, KINARI, name=f"{name}_行{i+1}")
-        text(slide, x + 2, yy, label_w, ROW_H, [a], size=8.5, bold=True,
-             anchor="m", line=1.0)
+        if a:
+            text(slide, x + 2, yy, label_w, ROW_H * spans.get(i, 1), [a], size=8.5,
+                 bold=True, anchor="m", line=1.0)
         runs = b if isinstance(b, list) else [(b, {})]
         text(slide, x + 2 + label_w, yy, w - label_w - 4, ROW_H, [runs],
              size=8.5, color=value_color, bold=value_bold, anchor="m",
@@ -239,9 +246,9 @@ SMALL_W = (160 - 8) / 3   # 表3の小さい写真の幅
 PHOTOS_OUTER = [
     ("01_表紙_外観", FOLD_X, 0, SLIDE_W - FOLD_X, 172,
      "写真01｜表紙メイン：外観（白壁と屋敷門）　※最重要カット"),
-    ("02_表4_地図", LX0, 130, 70, 54,
+    ("02_表4_地図", LX0, 121, 70, 60,
      "写真02｜アクセス地図＋見どころの位置"),
-    ("03_表4_QR", LX1 - 30, 202, 24, 24, "QRコード｜予約案内ページ"),
+    ("03_表4_QR", LX1 - 35, 201, 29, 29, "QRコード｜予約案内ページ"),
 ]
 PHOTOS_INNER = [
     ("04_表2_縁側と庭", 0, 0, FOLD_X, 104,
@@ -250,7 +257,7 @@ PHOTOS_INNER = [
     ("06_表3_台所", RX0, 85, SMALL_W, 28, "写真06｜台所（土間＋システムキッチン）"),
     ("07_表3_浴室", RX0 + SMALL_W + 4, 85, SMALL_W, 28, "写真07｜浴室（大きめの浴槽）"),
     ("08_表3_寝室", RX0 + 2 * (SMALL_W + 4), 85, SMALL_W, 28, "写真08｜寝室（ふとんを敷いた和室）"),
-    ("09_表3_間取り図", RX0, 136, RX1 - RX0, 58, "間取り図｜挿入後「トリミング→枠に合わせる」で全体を表示"),
+    ("09_表3_間取り図", RX0, 136, 78, 58, "間取り図｜4:3（仮）。実物の比率で枠を調整"),
 ]
 
 # ------------------------------------------------------------------ プレゼン骨格
@@ -353,10 +360,12 @@ def build_outer(prs, layout):
 
     # ===== 表1（右）表紙 =====
     # 縦書きキャッチ：句読点を使わず2行で組む（縦組みの句読点位置ずれを避ける）
-    rect(s, 329, 16, 26, 66, WHITE, name="キャッチ短冊")
-    text(s, 333, 21, 18, 56, ["江戸の豪農屋敷に", "　　　泊まる"], face=MINCHO,
-         size=17, color=SUMI, bold=True, vertical=True, anchor="m",
-         align="l", line=1.25, name="キャッチコピー")
+    # 短冊は使わず、写真の空や白壁の上に直接置く（写真に合わせて位置・色を調整）
+    CATCH = {"face": MINCHO, "size": 22, "color": SUMI, "bold": True, "spacing": 3}
+    text(s, 342, 16, 12, 78, [[("江戸の豪農屋敷に", CATCH)]], vertical=True,
+         line=1.0, name="キャッチ1行目")
+    text(s, 329, 16 + 3 * 8.8, 12, 32, [[("泊まる", CATCH)]], vertical=True,
+         line=1.0, name="キャッチ2行目")
 
     # 題字エリア：所在地・名称は小さく灰色、「治部邸」を主役に、角印は施設名の右下（落款）
     y0 = 190
@@ -375,22 +384,26 @@ def build_outer(prs, layout):
     # --- グループA：料金・時間・予約
     y = 28
     sub_head(s, LX0, y, "ご利用料金")
-    ty = info_table(s, LX0, y + 6.5, LX1 - LX0, [
+    tw = 106  # 表の幅（価格を項目の近くに置くため全幅にしない）
+    ty = info_table(s, LX0, y + 6.5, tw, [
         ("宿泊（1泊）", "大人"),
         ("", "こども（3歳〜小学生）"),
         ("時間利用", "研修・休憩など（9:00〜22:00）"),
         ("時間延長", "アーリーイン・レイトアウト"),
-    ], label_w=24, name="料金表")
+    ], label_w=24, name="料金表", stripes=[True, True, False, True], spans={0: 2})
     for i, price in enumerate(["3,130円", "2,080円", "1時間 1,030円", "1時間 1,030円"]):
-        text(s, LX1 - 42, y + 6.5 + i * ROW_H, 40, ROW_H, [price], size=8.5,
+        text(s, LX0 + tw - 42, y + 6.5 + i * ROW_H, 40, ROW_H, [price], size=8.5,
              bold=True, color=SUMI, align="r", anchor="m", line=1.0)
-    text(s, LX0, ty + 1.5, LX1 - LX0, 12, [
-        "1名様からご利用いただけます。料金は1名1泊あたり（3歳未満は無料）。お支払いは当日、現地にて現金で。",
+    text(s, LX0 + tw + 5, y + 6.5, LX1 - LX0 - tw - 5, 30, [
+        "1名様からご利用いただけます。",
+        "料金は1名1泊あたり。",
+        "3歳未満は無料です。",
+        "お支払いは当日、現地で現金にて。",
         [("こどもの年齢区分・3歳未満の料金、時間利用が1名単位か施設単位か " + KAKUNIN,
           {"color": BENGARA, "size": 7.5})],
-    ], size=8, color=HAI, line=1.3)
+    ], size=8, color=HAI, line=1.3, space_after=0.8, name="料金の注記")
 
-    y = ty + 16
+    y = ty + 7
     col_w = (LX1 - LX0 - 6) / 2
     cx = LX0 + col_w + 6
     sub_head(s, LX0, y, "ご利用時間")
@@ -404,7 +417,6 @@ def build_outer(prs, layout):
     info_table(s, cx, y + 6.5, col_w, [
         ("受付", [("完全予約制・3日前まで", {}), (" " + KAKUNIN, {"color": BENGARA, "size": 7.5})]),
         ("方法", "予約ページ（QR）・電話・メール"),
-        ("定員", "1日1組・最大25名"),
         ("到着", "予定より30分以上遅れる際はお電話を"),
     ], label_w=10, name="予約表")
 
@@ -412,19 +424,24 @@ def build_outer(prs, layout):
     y = t1 + 9
     sub_head(s, LX0, y, "アクセス")
     ax = LX0 + 70 + 5
-    text(s, ax, y + 6.5, LX1 - ax, 58, [
-        [("車で", {"bold": True, "color": BENGARA})],
+    H = {"bold": True, "color": BENGARA}
+    acc = text(s, ax, y + 6.5, LX1 - ax, 60, [
+        [("車で", H)],
         "山陽自動車道 岡山ICから約40分",
         "中国自動車道 津山IC・院庄ICから約30分",
-        [("電車で", {"bold": True, "color": BENGARA})],
+        [("電車で", H)],
         "JR津山線 弓削駅からタクシーで約10分",
-        [("町内の移動に", {"bold": True, "color": BENGARA})],
+        [("町内の移動に", H)],
         "デマンド交通「カッピーのりあい号」",
         "町内どこでも1回300円（予約制の乗合）",
         [("予約 TEL 0120-728-306・アプリ ", {}),
          (KAKUNIN, {"color": BENGARA, "size": 7.5})],
-        [("駐車場", {"bold": True, "color": BENGARA}), ("　普通車20台・大型車5台", {})],
-    ], size=8.5, line=1.38)
+        [("駐車場", H)],
+        "普通車20台・大型車5台",
+    ], size=8.5, line=1.38, name="アクセス本文")
+    for i, para in enumerate(acc.text_frame.paragraphs):  # グループの間を約2mm空ける
+        if i and para.text in ("電車で", "町内の移動に", "駐車場"):
+            para.space_before = Pt(5.5)
 
     # 連絡先ボックス
     by = 196
@@ -436,14 +453,14 @@ def build_outer(prs, layout):
     text(s, LX0 + 6, by + 21, 125, 6, [[("TEL ", {"size": 9, "bold": True, "color": BENGARA}),
                                         ("086-728-2677", {"size": 16, "bold": True, "color": BENGARA})]],
          line=1.0)
-    text(s, LX0 + 6, by + 30, 125, 22, [
+    text(s, LX0 + 6, by + 30, 108, 22, [
         "〒709-3632　岡山県久米郡久米南町山手37",
         "MAIL　jibutei.kumenan@gmail.com",
-        "WEB　https://sites.google.com/site/jibuteikumenan/",
+        "WEB　sites.google.com/site/jibuteikumenan",
         "管理　特定非営利活動法人 らんたん",
     ], size=8.5, line=1.35)
-    text(s, LX1 - 34, by + 32, 32, 4, ["ご予約・備品のご案内"], size=7.5, color=SUMI,
-         align="c", line=1.0)
+    text(s, LX1 - 39, by + 36.5, 37, 9, ["ご予約・備品のご案内は", "こちらから"], size=8,
+         color=SUMI, bold=True, align="c", line=1.2)
 
     s.notes_slide.notes_text_frame.text = NOTES_OUTER
     return s
@@ -481,29 +498,22 @@ def build_inner(prs, layout):
         text(s, x, sy + 7.5, sw, 10, [big], align="c", anchor="b", line=1.0)
         text(s, x, sy + 19, sw, 8, cap.split("\n"), size=7.5, align="c", line=1.3)
 
-    # 過ごし方（アイコンは墨の細い輪郭だけにして、角印・見出しと競わせない）
-    gy = 195
+    # 過ごし方（アイコンはやめ、金茶の罫＋項目名＋説明。バーベキューの注記は項目の直下）
+    gy = 196
     sub_head(s, LX0, gy, "こんな過ごし方に")
-    scenes = [("学", "合宿・研修", "大広間で勉強会や\nミーティングを"),
-              ("集", "同窓会・家族旅行", "気兼ねなく\n貸し切りで"),
-              ("炭", "バーベキュー・花火", "季節の良い日は\n庭でにぎやかに"),
-              ("映", "撮影・演奏会", "ロケやコスプレ撮影、\n演奏会の会場にも")]
-    cw = (LX1 - LX0 - 9) / 4
-    for i, (k, t, d) in enumerate(scenes):
-        x = LX0 + i * (cw + 3)
-        c = rect(s, x + cw / 2 - 7, gy + 8, 14, 14, None, line=SUMI, line_w=0.75,
-                 shape=MSO_SHAPE.OVAL, name=f"過ごし方アイコン{i+1}")
-        tf = c.text_frame
-        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-        p = tf.paragraphs[0]
-        p.alignment = PP_ALIGN.CENTER
-        r = p.add_run(); r.text = k
-        _set_font(r, MINCHO, 15, SUMI, True)
-        text(s, x, gy + 25, cw, 5, [t], size=8.5, bold=True, align="c", line=1.0)
-        text(s, x, gy + 31, cw, 12, d.split("\n"), size=8, color=HAI, align="c", line=1.3)
-    text(s, LX0, BOTTOM - 3, LX1 - LX0, 4,
-         ["※バーベキュー・花火のご利用は事前にお問い合わせください。"],
-         size=8, color=HAI, line=1.0)
+    scenes = [("合宿・研修", "大広間で勉強会や\nミーティングを", None),
+              ("同窓会・家族旅行", "気兼ねなく\n貸し切りで", None),
+              ("バーベキュー・花火", "季節の良い日は\n庭でにぎやかに", "※事前にお問い合わせ\nください"),
+              ("撮影・演奏会", "ロケやコスプレ撮影、\n演奏会の会場にも", None)]
+    cw = (LX1 - LX0 - 12) / 4
+    for i, (t, d, note) in enumerate(scenes):
+        x = LX0 + i * (cw + 4)
+        hline(s, x, gy + 9, cw, KINCHA, 0.75)
+        text(s, x, gy + 11.5, cw, 5, [t], size=9, bold=True, line=1.0, name=f"過ごし方{i+1}")
+        text(s, x, gy + 18, cw, 9, d.split("\n"), size=8, color=HAI, line=1.35)
+        if note:
+            text(s, x, gy + 28, cw, 9, note.split("\n"), size=8, color=BENGARA, line=1.3,
+                 name="バーベキューの注記")
 
     # ===== 表3（右）=====
     section_head(s, RX0, TOP, "暮らすように過ごす、屋敷のしつらえ")
@@ -518,11 +528,14 @@ def build_inner(prs, layout):
         text(s, x, yy + h + 1.5, w, 9, [[(t, {"bold": True, "face": MINCHO, "size": 9.5})],
                                         [(d, {"size": 7.8})]], line=1.2)
 
-    # 間取り図
+    # 間取り図（枠は4:3の仮。右に備品の案内）
     sub_head(s, RX0, 129.5, "間取り図")
-    text(s, RX0 + 24, 129.6, RX1 - RX0 - 24, 5,
-         ["寝具・冷暖房・調理器具を備えています。そのほかの備品はホームページでご案内しています。"],
-         size=8, color=HAI, align="r", line=1.0, name="備品")
+    bx = RX0 + 78 + 6
+    sub_head(s, bx, 136, "備品", w=RX1 - bx)
+    text(s, bx, 143, RX1 - bx, 24, [
+        "寝具・冷暖房・調理器具を備えています。",
+        "そのほかの備品は、ホームページでご案内しています（裏表紙のQRコードから）。",
+    ], size=8.5, line=1.5, space_after=2, name="備品")
 
     # 周辺（写真はやめ、文字2×2。位置は表4の地図に）
     section_head(s, RX0, 201, "久米南町の見どころ")
@@ -543,9 +556,10 @@ def build_inner(prs, layout):
 
 
 NOTES_OUTER = """【外面】左＝表4（裏表紙）／右＝表1（表紙）
-・表1：写真01は塗り足しまで全面に。縦書きキャッチは句読点なしの2行組（白短冊）。写真の空や白壁など邪魔にならない位置へ移動して調整。
+・表1：写真01は塗り足しまで全面に。縦書きキャッチは句読点なしの2行組で、22pt・字間3pt。第5版で白い短冊をやめ、写真の上に直接置いた。2行は別々のテキストボックスなので、写真の空や白壁など邪魔にならない位置へそれぞれ移動して調整する。写真が暗い場合は文字を白にするか、薄い影を付ける。
 ・表1：施設名「治部邸」が主役。「岡山県久米南町」「農村型リゾートセンター」は灰色の小さな文字に下げ、「一日一組」の角印は施設名の右下に寄せて落款として一体のロゴにした（第4版）。「治部邸」の3文字は筆文字の題字（書家に依頼、または筆文字フォント）への差し替えを検討。
 ・表4：「料金・時間・予約」と「アクセス」の2グループ構成。表はすべて同じ縞の書式・行の高さ。写真02の地図には、表3の見どころ4か所の位置も入れる（第4版）。
+・第5版（デザイン改善ドキュメントの優先度「中」を反映）：料金表は幅を詰めて価格を項目の近くに置き、宿泊の2行を1つの縞と結合した項目名でまとめ、注記は表の右に／予約表の「定員」は表2の特徴カードと重なるので削除／アクセスはグループ間に約2mmの間隔を入れ、駐車場も見出し＋本文の同じ書式に、地図を大きく（70×60mm）／連絡先のURLは https:// を省き、QRコードを大きく（29mm）して主役に。
 ・第4版（デザイン改善ドキュメントの優先度「高」を反映）：見出しは墨、強調は弁柄、金茶は罫線のみ、葡萄は施設名だけ／番号の角印と小見出しの■を廃止し、見出しは明朝＋金茶の細罫に／最小 7.5pt、本文 8.5〜9pt・游ゴシック Medium、灰色は 8pt 以上。
 ・第3版（利用者目線レビューを反映）：料金注記に「1名様から」、小人→「こども（3歳〜小学生）」、価格は表と同じ大きさ（大きく扱わない）、到着連絡の基準を「予定より」に、QRの飛び先を予約案内ページ（新設）に。
 【要確認（※要確認の赤字は確認後に削除）】
@@ -564,7 +578,8 @@ NOTES_INNER = """【中面】左＝表2／右＝表3（表紙を開いて最初�
 ・特徴カード：1日1組／25名まで／台所完備・自炊スタイル（食事の提供なし・食材は持ち込み）。第3版で価格のカードを外した（価格は表4の料金表のみ）。
 ・表3：間取り図の見出しの右に「寝具・冷暖房・調理器具あり、その他の備品はホームページで」を追加（第3版）。
 ・表3：設備4カット→間取り図→久米南町の見どころ4件（誕生寺・道の駅くめなん・川柳公園・北庄/上籾の棚田）。
-・間取り図は写真枠に挿入後、「図の形式→トリミング→枠に合わせる」で切れずに全体を表示。
+・間取り図の枠は4:3の仮（78×58mm）。実物の図を見て比率を決め直し、枠を調整する。既存の図面をそのまま載せず、部屋名と畳数だけを入れた簡略図に描き直す。挿入後は「図の形式→トリミング→枠に合わせる」で切れずに全体を表示。
+・第5版（デザイン改善ドキュメントの優先度「中」を反映）：「こんな過ごし方に」の丸アイコンをやめ、金茶の罫＋項目名＋説明に。バーベキューの注記は項目の直下へ／間取り図は4:3の仮枠にし、右に備品の案内を置いた。
 【要確認】
 ・移住年は町公式で「文和元年（1353年）」、他資料で1352年。第3版は「約670年前」と年数で表記（どちらの年でも約670年前）。
 ・「久米南町が受け継ぎ、宿として整備」：平成元年に町へ寄贈、平成2年に宿泊施設として整備（施設情報.md）。
