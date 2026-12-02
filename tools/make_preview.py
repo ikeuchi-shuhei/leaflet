@@ -37,6 +37,14 @@ def avoid_vertical_glyph_bug(prs):
                 el.set("typeface", "IPAMincho")
 
 
+def preview_fonts(prs):
+    """プレビュー環境に游ゴシック Medium がないため、確認用だけ游ゴシック（代替書体）で描画する。"""
+    for slide in prs.slides:
+        for el in slide._element.iter(qn("a:latin"), qn("a:ea")):
+            if el.get("typeface") == "游ゴシック Medium":
+                el.set("typeface", "游ゴシック")
+
+
 def main(soffice):
     os.makedirs(OUT, exist_ok=True)
     tmp = tempfile.mkdtemp()
@@ -50,6 +58,7 @@ def main(soffice):
                 prs.part.drop_rel(sid.rId)
                 lst.remove(sid)
         avoid_vertical_glyph_bug(prs)
+        preview_fonts(prs)
         f = os.path.join(tmp, f"p{keep}.pptx")
         prs.save(f)
         subprocess.run([sys.executable, soffice, "--headless", "--convert-to",

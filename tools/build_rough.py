@@ -46,15 +46,15 @@ TOP, BOTTOM = TRIM_T + 10, TRIM_B - 10             # 13–250
 # ------------------------------------------------------------------ 色・書体
 SUMI = "2F2A26"     # 墨（本文）
 BENGARA = "8C3B2E"  # 弁柄（差し色・印）
-BUDOU = "4E3550"    # 葡萄（見出し）
-KINCHA = "A98654"   # 金茶（細部）
+BUDOU = "4E3550"    # 葡萄（施設名「治部邸」の1か所だけに使う）
+KINCHA = "A98654"   # 金茶（罫線だけに使う）
 KINARI = "F4EEE2"   # 生成り（地色パネル）
-HAI = "7D766D"      # 灰（キャプション）
+HAI = "7D766D"      # 灰（8pt以上の補足だけに使う）
 WHITE = "FFFFFF"
 PH_FILL = "D9D3C7"  # 写真枠の仮色
 
 MINCHO = "游明朝"
-GOTHIC = "游ゴシック"
+GOTHIC = "游ゴシック Medium"   # 本文は Medium（Regular は細く印刷でかすれやすい）
 
 KAKUNIN = "※要確認"
 
@@ -80,7 +80,7 @@ def _set_font(run, face, size, color, bold=False):
 
 def text(slide, x, y, w, h, paras, *, face=GOTHIC, size=8.5, color=SUMI,
          bold=False, align="l", anchor="t", vertical=False, line=1.35,
-         space_after=0.0, name=None):
+         space_after=0.0, name=None, cols=1, col_gap=8.0):
     """paras: list[str | list[(text, opts)]]。opts で face/size/color/bold を上書き。"""
     tb = slide.shapes.add_textbox(Mm(x), Mm(y), Mm(w), Mm(h))
     if name:
@@ -93,6 +93,9 @@ def text(slide, x, y, w, h, paras, *, face=GOTHIC, size=8.5, color=SUMI,
     bodyPr = tf._txBody.find(qn("a:bodyPr"))
     if vertical:
         bodyPr.set("vert", "eaVert")
+    if cols > 1:
+        bodyPr.set("numCol", str(cols))
+        bodyPr.set("spcCol", str(int(Mm(col_gap))))
     for i, para in enumerate(paras):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         p.alignment = {"l": PP_ALIGN.LEFT, "c": PP_ALIGN.CENTER,
@@ -162,18 +165,17 @@ def seal(slide, x, y, size, label, *, fill=BENGARA, fsize=9):
     return s
 
 
-def section_head(slide, x, y, num, title, *, w=140):
-    """壱・弐… の角印＋見出し。"""
-    seal(slide, x, y, 8.5, num, fsize=11)
-    text(slide, x + 11.5, y - 0.3, w, 9.5, [title], face=MINCHO, size=15,
-         color=BUDOU, bold=True, anchor="m", line=1.0)
+def section_head(slide, x, y, title, *, w=160):
+    """見出し：明朝太字（墨）＋下に金茶の細罫。"""
+    text(slide, x, y - 0.3, w, 9.5, [title], face=MINCHO, size=15,
+         color=SUMI, bold=True, anchor="m", line=1.0, name=f"見出し_{title}")
+    hline(slide, x, y + 10.5, w, KINCHA, 0.5)
 
 
 def sub_head(slide, x, y, label, *, w=120):
-    """小見出し：弁柄の小さな角＋明朝太字（全ページ共通の書式）。"""
-    rect(slide, x, y + 1.1, 2.6, 2.6, BENGARA, name=f"小見出し印_{label}")
-    text(slide, x + 4.2, y, w, 5, [label], face=MINCHO, size=10.5,
-         color=BUDOU, bold=True, line=1.0, name=f"小見出し_{label}")
+    """小見出し：明朝太字 10.5pt（墨）。全ページ共通の書式。"""
+    text(slide, x, y, w, 5, [label], face=MINCHO, size=10.5,
+         color=SUMI, bold=True, line=1.0, name=f"小見出し_{label}")
 
 
 ROW_H = 7.2
@@ -186,11 +188,11 @@ def info_table(slide, x, y, w, rows, *, label_w=22, value_align="l",
         yy = y + i * ROW_H
         if i % 2 == 0:
             rect(slide, x, yy, w, ROW_H, KINARI, name=f"{name}_行{i+1}")
-        text(slide, x + 2, yy, label_w, ROW_H, [a], size=8.3, bold=True,
+        text(slide, x + 2, yy, label_w, ROW_H, [a], size=8.5, bold=True,
              anchor="m", line=1.0)
         runs = b if isinstance(b, list) else [(b, {})]
         text(slide, x + 2 + label_w, yy, w - label_w - 4, ROW_H, [runs],
-             size=8.3, color=value_color, bold=value_bold, anchor="m",
+             size=8.5, color=value_color, bold=value_bold, anchor="m",
              align=value_align, line=1.0)
     return y + len(rows) * ROW_H
 
@@ -233,27 +235,22 @@ def add_pic_placeholder(layout, key, x, y, w, h, prompt):
 
 
 # 写真枠の定義（キー, x, y, w, h, 内容）
-PHOTO_H = 42.0
-PHOTO_W = 78.5
+SMALL_W = (160 - 8) / 3   # 表3の小さい写真の幅
 PHOTOS_OUTER = [
     ("01_表紙_外観", FOLD_X, 0, SLIDE_W - FOLD_X, 172,
      "写真01｜表紙メイン：外観（白壁と屋敷門）　※最重要カット"),
-    ("02_表4_地図", LX0, 128, 70, 54,
-     "写真02｜アクセス地図（周辺道路・IC・駅）"),
+    ("02_表4_地図", LX0, 130, 70, 54,
+     "写真02｜アクセス地図＋見どころの位置"),
     ("03_表4_QR", LX1 - 30, 202, 24, 24, "QRコード｜予約案内ページ"),
 ]
 PHOTOS_INNER = [
     ("04_表2_縁側と庭", 0, 0, FOLD_X, 104,
      "写真04｜表2メイン：縁側から庭を望むカット（横位置）"),
-    ("05_表3_和室", RX0, 27, PHOTO_W, PHOTO_H, "写真05｜和室（続き間の大広間）"),
-    ("06_表3_台所", RX0 + 81.5, 27, PHOTO_W, PHOTO_H, "写真06｜台所（土間＋システムキッチン）"),
-    ("07_表3_浴室", RX0, 77, PHOTO_W, PHOTO_H, "写真07｜浴室（大きめの浴槽）"),
-    ("08_表3_庭", RX0 + 81.5, 77, PHOTO_W, PHOTO_H, "写真08｜庭（バーベキュー風景など）"),
+    ("05_表3_和室", RX0, 27, RX1 - RX0, 50, "写真05｜和室（襖を開けた続き間）　※表3の主役"),
+    ("06_表3_台所", RX0, 85, SMALL_W, 28, "写真06｜台所（土間＋システムキッチン）"),
+    ("07_表3_浴室", RX0 + SMALL_W + 4, 85, SMALL_W, 28, "写真07｜浴室（大きめの浴槽）"),
+    ("08_表3_寝室", RX0 + 2 * (SMALL_W + 4), 85, SMALL_W, 28, "写真08｜寝室（ふとんを敷いた和室）"),
     ("09_表3_間取り図", RX0, 136, RX1 - RX0, 58, "間取り図｜挿入後「トリミング→枠に合わせる」で全体を表示"),
-    ("10_周辺_誕生寺", RX0, 213, 38, 19, "写真10｜誕生寺"),
-    ("11_周辺_道の駅", RX0 + 40.67, 213, 38, 19, "写真11｜道の駅くめなん"),
-    ("12_周辺_川柳公園", RX0 + 81.33, 213, 38, 19, "写真12｜川柳公園"),
-    ("13_周辺_棚田", RX0 + 122, 213, 38, 19, "写真13｜北庄・上籾の棚田"),
 ]
 
 # ------------------------------------------------------------------ プレゼン骨格
@@ -277,7 +274,7 @@ def build_base():
     # 配色
     cs = th.find(".//a:clrScheme", ns)
     cs.set("name", "治部邸")
-    for name, val in (("dk2", BUDOU), ("lt2", KINARI), ("accent1", BENGARA),
+    for name, val in (("dk2", SUMI), ("lt2", KINARI), ("accent1", BENGARA),
                       ("accent2", BUDOU), ("accent3", KINCHA), ("accent4", HAI)):
         el = cs.find(f"a:{name}", ns)
         for c in list(el):
@@ -358,22 +355,22 @@ def build_outer(prs, layout):
     # 縦書きキャッチ：句読点を使わず2行で組む（縦組みの句読点位置ずれを避ける）
     rect(s, 329, 16, 26, 66, WHITE, name="キャッチ短冊")
     text(s, 333, 21, 18, 56, ["江戸の豪農屋敷に", "　　　泊まる"], face=MINCHO,
-         size=17, color=BUDOU, bold=True, vertical=True, anchor="m",
+         size=17, color=SUMI, bold=True, vertical=True, anchor="m",
          align="l", line=1.25, name="キャッチコピー")
 
-    # 題字エリア（所在地 → 施設名 → ローマ字 → 角印）
-    y0 = 188
+    # 題字エリア：所在地・名称は小さく灰色、「治部邸」を主役に、角印は施設名の右下（落款）
+    y0 = 190
     text(s, RX0, y0, 140, 5, ["岡山県久米南町"], size=9, color=HAI, line=1.0)
-    text(s, RX0, y0 + 7, 140, 7, ["農村型リゾートセンター"], face=MINCHO,
-         size=15, color=SUMI, bold=True, line=1.0)
-    text(s, RX0 - 1, y0 + 15, 120, 22, ["治部邸"], face=MINCHO, size=50,
+    text(s, RX0, y0 + 6, 140, 5, ["農村型リゾートセンター"], face=MINCHO,
+         size=10, color=HAI, bold=True, line=1.0)
+    text(s, RX0 - 1, y0 + 11, 70, 22, ["治部邸"], face=MINCHO, size=50,
          color=BUDOU, bold=True, line=1.0, name="施設名")
-    text(s, RX0, y0 + 40, 80, 5, ["JIBU-TEI"], face=MINCHO, size=9,
-         color=KINCHA, bold=True, line=1.0)
-    seal(s, RX1 - 19, y0 + 18, 19, "一日\n一組", fsize=13)
+    seal(s, RX0 + 58, y0 + 21, 13, "一日\n一組", fsize=10)
+    text(s, RX0, y0 + 37, 80, 5, ["JIBU-TEI"], face=MINCHO, size=9,
+         color=HAI, bold=True, line=1.0)
 
     # ===== 表4（左）裏表紙 =====
-    section_head(s, LX0, TOP, "肆", "ご利用案内")
+    section_head(s, LX0, TOP, "ご利用案内")
 
     # --- グループA：料金・時間・予約
     y = 28
@@ -385,15 +382,15 @@ def build_outer(prs, layout):
         ("時間延長", "アーリーイン・レイトアウト"),
     ], label_w=24, name="料金表")
     for i, price in enumerate(["3,130円", "2,080円", "1時間 1,030円", "1時間 1,030円"]):
-        text(s, LX1 - 42, y + 6.5 + i * ROW_H, 40, ROW_H, [price], size=8.3,
+        text(s, LX1 - 42, y + 6.5 + i * ROW_H, 40, ROW_H, [price], size=8.5,
              bold=True, color=SUMI, align="r", anchor="m", line=1.0)
-    text(s, LX0, ty + 1.5, LX1 - LX0, 8, [
-        "1名様からご利用いただけます。宿泊料金は1名1泊あたり、3歳未満は無料です。お支払いは当日、現地にて現金でお願いします。",
+    text(s, LX0, ty + 1.5, LX1 - LX0, 12, [
+        "1名様からご利用いただけます。料金は1名1泊あたり（3歳未満は無料）。お支払いは当日、現地にて現金で。",
         [("こどもの年齢区分・3歳未満の料金、時間利用が1名単位か施設単位か " + KAKUNIN,
-          {"color": BENGARA, "size": 7.2})],
-    ], size=7.4, color=HAI, line=1.3)
+          {"color": BENGARA, "size": 7.5})],
+    ], size=8, color=HAI, line=1.3)
 
-    y = ty + 14
+    y = ty + 16
     col_w = (LX1 - LX0 - 6) / 2
     cx = LX0 + col_w + 6
     sub_head(s, LX0, y, "ご利用時間")
@@ -405,13 +402,13 @@ def build_outer(prs, layout):
         ("休業日", "年末年始"),
     ], label_w=24, name="時間表")
     info_table(s, cx, y + 6.5, col_w, [
-        ("受付", [("完全予約制・3日前まで", {}), (" " + KAKUNIN, {"color": BENGARA, "size": 7})]),
+        ("受付", [("完全予約制・3日前まで", {}), (" " + KAKUNIN, {"color": BENGARA, "size": 7.5})]),
         ("方法", "予約ページ（QR）・電話・メール"),
         ("定員", "1日1組・最大25名"),
         ("到着", "予定より30分以上遅れる際はお電話を"),
     ], label_w=10, name="予約表")
 
-    # --- グループB：アクセス
+    # --- グループB：アクセス（地図枠の上端＝本文の上端）
     y = t1 + 9
     sub_head(s, LX0, y, "アクセス")
     ax = LX0 + 70 + 5
@@ -425,9 +422,9 @@ def build_outer(prs, layout):
         "デマンド交通「カッピーのりあい号」",
         "町内どこでも1回300円（予約制の乗合）",
         [("予約 TEL 0120-728-306・アプリ ", {}),
-         (KAKUNIN, {"color": BENGARA, "size": 7})],
+         (KAKUNIN, {"color": BENGARA, "size": 7.5})],
         [("駐車場", {"bold": True, "color": BENGARA}), ("　普通車20台・大型車5台", {})],
-    ], size=8.2, line=1.38)
+    ], size=8.5, line=1.38)
 
     # 連絡先ボックス
     by = 196
@@ -444,8 +441,8 @@ def build_outer(prs, layout):
         "MAIL　jibutei.kumenan@gmail.com",
         "WEB　https://sites.google.com/site/jibuteikumenan/",
         "管理　特定非営利活動法人 らんたん",
-    ], size=8, line=1.4)
-    text(s, LX1 - 33, by + 32, 30, 4, ["ご予約・備品のご案内"], size=6.5, color=HAI,
+    ], size=8.5, line=1.35)
+    text(s, LX1 - 34, by + 32, 32, 4, ["ご予約・備品のご案内"], size=7.5, color=SUMI,
          align="c", line=1.0)
 
     s.notes_slide.notes_text_frame.text = NOTES_OUTER
@@ -458,16 +455,14 @@ def build_inner(prs, layout):
     name_placeholders(s)
 
     # ===== 表2（左）=====
-    # 見出し：久米南町公式・治部邸公式サイトの紹介文から
+    # 見出し：本文と重ならない短い「つかみ」。本文は2段組（1行約24字）
     y = 111
-    seal(s, LX0, y + 1, 8.5, "壱", fsize=11)
-    text(s, LX0 + 11.5, y - 0.5, 150, 16, ["白壁をめぐらし、豪壮な屋敷門を構えた", "江戸時代の豪農の屋敷"],
-         face=MINCHO, size=14, color=BUDOU, bold=True, line=1.2)
-    text(s, LX0, y + 19, LX1 - LX0, 30, [
+    section_head(s, LX0, y, "白壁の内に息づく、豪農の暮らし")
+    text(s, LX0, y + 15, LX1 - LX0, 30, [
         "治部邸は、ぶどう畑のひろがる久米南町山手地区の高原エリアに、白壁をめぐらし豪壮な屋敷門を構えた江戸時代の豪農の屋敷です。"
         "約670年前、九州日向国（宮崎県）から戦乱を逃れてこの地に帰農した旧庄屋・治部家の屋敷を、久米南町が受け継ぎ、宿として整備しました。",
         "団体旅行や企業研修、バーベキュー、演奏会など、幅広くご利用いただけます。",
-    ], size=8.8, line=1.6, align="j", space_after=2)
+    ], size=9, line=1.6, align="j", space_after=2, cols=2, col_gap=8, name="表2本文")
 
     # 特徴（大きな文字＋小さな単位 ― 全カード共通の書式）
     sy = 160
@@ -482,11 +477,11 @@ def build_inner(prs, layout):
     for i, (lab, big, cap) in enumerate(stats):
         x = LX0 + i * (sw + 4)
         rect(s, x, sy, sw, 28, KINARI, name=f"特徴カード{i+1}")
-        text(s, x, sy + 3, sw, 4, [lab], size=7.5, bold=True, color=HAI, align="c", line=1.0)
+        text(s, x, sy + 3, sw, 4, [lab], size=8, bold=True, color=HAI, align="c", line=1.0)
         text(s, x, sy + 7.5, sw, 10, [big], align="c", anchor="b", line=1.0)
         text(s, x, sy + 19, sw, 8, cap.split("\n"), size=7.5, align="c", line=1.3)
 
-    # 過ごし方
+    # 過ごし方（アイコンは墨の細い輪郭だけにして、角印・見出しと競わせない）
     gy = 195
     sub_head(s, LX0, gy, "こんな過ごし方に")
     scenes = [("学", "合宿・研修", "大広間で勉強会や\nミーティングを"),
@@ -496,46 +491,52 @@ def build_inner(prs, layout):
     cw = (LX1 - LX0 - 9) / 4
     for i, (k, t, d) in enumerate(scenes):
         x = LX0 + i * (cw + 3)
-        c = rect(s, x + cw / 2 - 7, gy + 8, 14, 14, BUDOU, shape=MSO_SHAPE.OVAL,
-                 name=f"過ごし方アイコン{i+1}")
+        c = rect(s, x + cw / 2 - 7, gy + 8, 14, 14, None, line=SUMI, line_w=0.75,
+                 shape=MSO_SHAPE.OVAL, name=f"過ごし方アイコン{i+1}")
         tf = c.text_frame
         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = tf.paragraphs[0]
         p.alignment = PP_ALIGN.CENTER
         r = p.add_run(); r.text = k
-        _set_font(r, MINCHO, 15, WHITE, True)
-        text(s, x, gy + 25, cw, 5, [t], size=8.3, bold=True, align="c", line=1.0)
-        text(s, x, gy + 31, cw, 12, d.split("\n"), size=7.5, color=HAI, align="c", line=1.3)
+        _set_font(r, MINCHO, 15, SUMI, True)
+        text(s, x, gy + 25, cw, 5, [t], size=8.5, bold=True, align="c", line=1.0)
+        text(s, x, gy + 31, cw, 12, d.split("\n"), size=8, color=HAI, align="c", line=1.3)
     text(s, LX0, BOTTOM - 3, LX1 - LX0, 4,
          ["※バーベキュー・花火のご利用は事前にお問い合わせください。"],
-         size=7, color=HAI, line=1.0)
+         size=8, color=HAI, line=1.0)
 
     # ===== 表3（右）=====
-    section_head(s, RX0, TOP, "弐", "暮らすように過ごす、屋敷のしつらえ", w=140)
-    caps = [("和室", "襖を開ければ続き間。縁側から庭を一望。"),
-            ("台所", "土間スタイルにシステムキッチンを完備。"),
-            ("浴室", "4〜5人が一度に入れる大きめの浴槽。"),
-            ("庭", "白壁に囲まれた庭でバーベキューも。")]
-    for (t, d), (key, x, yy, w, h, _) in zip(caps, PHOTOS_INNER[1:5]):
-        text(s, x, yy + h + 1.2, w, 5, [[(t + "　", {"bold": True, "color": BUDOU, "face": MINCHO, "size": 9.5}),
-                                         (d, {"size": 7.8})]], line=1.0)
+    section_head(s, RX0, TOP, "暮らすように過ごす、屋敷のしつらえ")
+    # 主役の和室（大）＋ 台所・浴室・寝室（小）
+    _, x, yy, w, h, _ = PHOTOS_INNER[1]
+    text(s, x, yy + h + 1.5, w, 5, [[("和室　", {"bold": True, "face": MINCHO, "size": 9.5}),
+                                     ("襖を開ければ続き間。縁側から庭を一望できます。", {"size": 8.5})]], line=1.0)
+    caps = [("台所", "土間にシステムキッチンを完備。"),
+            ("浴室", "4〜5人で入れる大きめの浴槽。"),
+            ("寝室", "ふとんを敷いて和室でゆったり。")]
+    for (t, d), (key, x, yy, w, h, _) in zip(caps, PHOTOS_INNER[2:5]):
+        text(s, x, yy + h + 1.5, w, 9, [[(t, {"bold": True, "face": MINCHO, "size": 9.5})],
+                                        [(d, {"size": 7.8})]], line=1.2)
 
     # 間取り図
     sub_head(s, RX0, 129.5, "間取り図")
     text(s, RX0 + 24, 129.6, RX1 - RX0 - 24, 5,
          ["寝具・冷暖房・調理器具を備えています。そのほかの備品はホームページでご案内しています。"],
-         size=7.5, color=HAI, align="r", line=1.0, name="備品")
+         size=8, color=HAI, align="r", line=1.0, name="備品")
 
-    # 周辺
-    section_head(s, RX0, 201, "参", "久米南町の見どころ", w=140)
+    # 周辺（写真はやめ、文字2×2。位置は表4の地図に）
+    section_head(s, RX0, 201, "久米南町の見どころ")
     spots = [("誕生寺", "法然上人生誕の地。御影堂・山門は国の重要文化財。"),
              ("道の駅くめなん", "特産の柚子を使った加工品やゆずソフトが人気。"),
              ("川柳公園", "約300の句碑が並ぶ「川柳の小径」を散策。"),
              ("北庄・上籾の棚田", "ともに日本の棚田百選・つなぐ棚田遺産。")]
     for i, (t, d) in enumerate(spots):
-        x = RX0 + i * 40.67
-        text(s, x, 233.5, 38, 16, [[(t, {"bold": True, "size": 7.8, "color": SUMI})], d],
-             size=6.8, color=HAI, line=1.25)
+        x = RX0 + (i % 2) * 82
+        yy = 216 + (i // 2) * 12.5
+        text(s, x, yy, 78, 11, [[(t, {"bold": True, "size": 9, "face": MINCHO})], d],
+             size=8, color=HAI, line=1.3)
+    text(s, RX0, BOTTOM - 3, RX1 - RX0, 4, ["各スポットの位置は、裏表紙のアクセス地図に掲載しています。"],
+         size=8, color=HAI, line=1.0)
 
     s.notes_slide.notes_text_frame.text = NOTES_INNER
     return s
@@ -543,7 +544,9 @@ def build_inner(prs, layout):
 
 NOTES_OUTER = """【外面】左＝表4（裏表紙）／右＝表1（表紙）
 ・表1：写真01は塗り足しまで全面に。縦書きキャッチは句読点なしの2行組（白短冊）。写真の空や白壁など邪魔にならない位置へ移動して調整。
-・表4：「料金・時間・予約」と「アクセス」の2グループ構成。表はすべて同じ縞の書式・行の高さ。
+・表1：施設名「治部邸」が主役。「岡山県久米南町」「農村型リゾートセンター」は灰色の小さな文字に下げ、「一日一組」の角印は施設名の右下に寄せて落款として一体のロゴにした（第4版）。「治部邸」の3文字は筆文字の題字（書家に依頼、または筆文字フォント）への差し替えを検討。
+・表4：「料金・時間・予約」と「アクセス」の2グループ構成。表はすべて同じ縞の書式・行の高さ。写真02の地図には、表3の見どころ4か所の位置も入れる（第4版）。
+・第4版（デザイン改善ドキュメントの優先度「高」を反映）：見出しは墨、強調は弁柄、金茶は罫線のみ、葡萄は施設名だけ／番号の角印と小見出しの■を廃止し、見出しは明朝＋金茶の細罫に／最小 7.5pt、本文 8.5〜9pt・游ゴシック Medium、灰色は 8pt 以上。
 ・第3版（利用者目線レビューを反映）：料金注記に「1名様から」、小人→「こども（3歳〜小学生）」、価格は表と同じ大きさ（大きく扱わない）、到着連絡の基準を「予定より」に、QRの飛び先を予約案内ページ（新設）に。
 【要確認（※要確認の赤字は確認後に削除）】
 ・こどもの年齢区分：「3歳〜中学校就学前」（公式）と「4歳〜小学生」の2通りの掲載あり。第3版は公式に合わせて「3歳〜小学生」と表記。3歳未満を無料と記載したので、料金を確認。
@@ -555,7 +558,9 @@ NOTES_OUTER = """【外面】左＝表4（裏表紙）／右＝表1（表紙）
 出典：jibutei.net／sites.google.com/site/jibuteikumenan／久米南町公式（治部邸、デマンド交通カッピーのりあい号）／岡山観光WEB"""
 
 NOTES_INNER = """【中面】左＝表2／右＝表3（表紙を開いて最初に見える見開き）
-・表2：見出し・本文は久米南町公式の紹介文「ぶどう畑のひろがる久米南町山手地区の高原エリアに、白壁をめぐらし豪壮な屋敷門を構えた江戸時代の豪農の屋敷です。」および治部邸公式サイトのキャッチから引用・再構成。
+・第4版（デザイン改善ドキュメントの優先度「高」を反映）：表2の見出しを短い「つかみ」に替え、本文を2段組に（1行約24字）。表3は和室を大きく1枚＋台所・浴室・寝室の3枚に。写真08は庭から寝室（ふとんを敷いた和室）に変更。見どころは写真をやめて文字の2×2にし、位置は表4の地図に載せる。見出しの角印（壱〜参）を廃止。
+・表2の見出し「白壁の内に息づく、豪農の暮らし」は仮のコピー。差し替え可。
+・表2：本文は久米南町公式の紹介文「ぶどう畑のひろがる久米南町山手地区の高原エリアに、白壁をめぐらし豪壮な屋敷門を構えた江戸時代の豪農の屋敷です。」および治部邸公式サイトのキャッチから引用・再構成。
 ・特徴カード：1日1組／25名まで／台所完備・自炊スタイル（食事の提供なし・食材は持ち込み）。第3版で価格のカードを外した（価格は表4の料金表のみ）。
 ・表3：間取り図の見出しの右に「寝具・冷暖房・調理器具あり、その他の備品はホームページで」を追加（第3版）。
 ・表3：設備4カット→間取り図→久米南町の見どころ4件（誕生寺・道の駅くめなん・川柳公園・北庄/上籾の棚田）。
