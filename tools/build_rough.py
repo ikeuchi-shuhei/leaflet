@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-リゾートセンター治部邸 パンフレット（B5二つ折り・4ページ）ラフ生成スクリプト
+リゾートセンター治部邸 パンフレット（A4二つ折り＝仕上がりA5・4ページ）ラフ生成スクリプト
 
 出力:
   02_ラフ/治部邸パンフレット_ラフ.pptx             … 写真枠は空（クリックして写真を挿入）
   02_ラフ/治部邸パンフレット_ラフ_ダミー写真入り.pptx … 写真枠にダミー画像を入れた確認用
 
-スライド = 見開き1面（B5×2 = 364×257mm）＋塗り足し3mm → 370×263mm
+スライド = 見開き1面（A4横 = A5×2 = 297×210mm）＋塗り足し3mm → 303×216mm
+  ※レイアウトの座標は第6版までのB5見開き（370×263mm）の値のまま書き、
+    出力時に A4 見開きへ比例縮小する（to_mm / box / fpt を参照）。塗り足し3mmは縮小しない。
   スライド1: 外面（左=表4 裏表紙 / 右=表1 表紙）
   スライド2: 中面（左=表2 / 右=表3）
 
@@ -30,11 +32,48 @@ OUT_DIR = os.path.join(ROOT, "02_ラフ")
 DUMMY_DIR = os.path.join(OUT_DIR, "_dummy_images")
 
 # ------------------------------------------------------------------ 寸法
+# 出力サイズ：仕上がりA5（148.5×210mm）の二つ折り＝開いてA4横（297×210mm）
 BLEED = 3.0
+OUT_PAGE_W, OUT_PAGE_H = 297.0 / 2, 210.0      # A5（A4の半分）
+OUT_SLIDE_W = OUT_PAGE_W * 2 + BLEED * 2       # 303
+OUT_SLIDE_H = OUT_PAGE_H + BLEED * 2           # 216
+
+# レイアウト座標系（設計用）：B5見開き。以下の値と各ページの座標はすべてこの座標系
 PAGE_W, PAGE_H = 182.0, 257.0            # B5（JIS）
 SLIDE_W = PAGE_W * 2 + BLEED * 2         # 370
 SLIDE_H = PAGE_H + BLEED * 2             # 263
 FOLD_X = BLEED + PAGE_W                  # 185
+SX = OUT_PAGE_W / PAGE_W                 # 横の縮小率 0.816
+SY = OUT_PAGE_H / PAGE_H                 # 縦の縮小率 0.817
+FONT_SCALE = SY                          # 文字・線・段落間隔の縮小率（レイアウトをそのまま保つ）
+
+
+def _map(v, scale, design_len, out_len):
+    """設計座標（mm）→ 出力座標（mm）。仕上がり内は比例縮小、塗り足し3mmはそのまま。"""
+    if v <= BLEED:
+        return v
+    if v >= design_len - BLEED:
+        return out_len - (design_len - v)
+    return BLEED + (v - BLEED) * scale
+
+
+def to_mm(x=None, y=None):
+    if x is not None:
+        return _map(x, SX, SLIDE_W, OUT_SLIDE_W)
+    return _map(y, SY, SLIDE_H, OUT_SLIDE_H)
+
+
+def box(x, y, w, h):
+    """設計座標の枠 → 出力の (left, top, width, height)（EMU）。"""
+    x0, x1 = to_mm(x=x), to_mm(x=x + w)
+    y0, y1 = to_mm(y=y), to_mm(y=y + h)
+    return Mm(x0), Mm(y0), Mm(x1 - x0), Mm(y1 - y0)
+
+
+def fpt(size):
+    """設計上のポイント数 → 出力のポイント数（0.1pt単位に丸める）。"""
+    return Pt(round(size * FONT_SCALE, 1))
+
 TRIM_T, TRIM_B = BLEED, BLEED + PAGE_H   # 3, 260
 L_TRIM, R_TRIM = BLEED, SLIDE_W - BLEED  # 3, 367
 SAFE_OUT = 12.0                          # 仕上がり線から文字までの余白
@@ -67,7 +106,7 @@ def rgb(h):
 # ------------------------------------------------------------------ テキスト
 def _set_font(run, face, size, color, bold=False, spacing=None):
     f = run.font
-    f.size = Pt(size)
+    f.size = fpt(size)
     f.bold = bold
     f.color.rgb = rgb(color)
     rPr = run._r.get_or_add_rPr()
@@ -85,7 +124,7 @@ def text(slide, x, y, w, h, paras, *, face=GOTHIC, size=8.5, color=SUMI,
          bold=False, align="l", anchor="t", vertical=False, line=1.35,
          space_after=0.0, name=None, cols=1, col_gap=8.0):
     """paras: list[str | list[(text, opts)]]。opts で face/size/color/bold を上書き。"""
-    tb = slide.shapes.add_textbox(Mm(x), Mm(y), Mm(w), Mm(h))
+    tb = slide.shapes.add_textbox(*box(x, y, w, h))
     if name:
         tb.name = name
     tf = tb.text_frame
@@ -98,14 +137,14 @@ def text(slide, x, y, w, h, paras, *, face=GOTHIC, size=8.5, color=SUMI,
         bodyPr.set("vert", "eaVert")
     if cols > 1:
         bodyPr.set("numCol", str(cols))
-        bodyPr.set("spcCol", str(int(Mm(col_gap))))
+        bodyPr.set("spcCol", str(int(Mm(col_gap * SX))))
     for i, para in enumerate(paras):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         p.alignment = {"l": PP_ALIGN.LEFT, "c": PP_ALIGN.CENTER,
                        "r": PP_ALIGN.RIGHT, "j": PP_ALIGN.JUSTIFY}[align]
         p.line_spacing = line
         if space_after:
-            p.space_after = Pt(space_after)
+            p.space_after = fpt(space_after)
         runs = [(para, {})] if isinstance(para, str) else para
         for t, o in runs:
             r = p.add_run()
@@ -117,7 +156,7 @@ def text(slide, x, y, w, h, paras, *, face=GOTHIC, size=8.5, color=SUMI,
 
 def rect(slide, x, y, w, h, fill, *, line=None, shape=MSO_SHAPE.RECTANGLE,
          name=None, line_w=0.5):
-    s = slide.shapes.add_shape(shape, Mm(x), Mm(y), Mm(w), Mm(h))
+    s = slide.shapes.add_shape(shape, *box(x, y, w, h))
     if name:
         s.name = name
     if fill:
@@ -127,7 +166,7 @@ def rect(slide, x, y, w, h, fill, *, line=None, shape=MSO_SHAPE.RECTANGLE,
         s.fill.background()
     if line:
         s.line.color.rgb = rgb(line)
-        s.line.width = Pt(line_w)
+        s.line.width = fpt(line_w)
     else:
         s.line.fill.background()
     st = s._element.find(qn("p:style"))
@@ -140,9 +179,10 @@ def rect(slide, x, y, w, h, fill, *, line=None, shape=MSO_SHAPE.RECTANGLE,
 
 
 def hline(slide, x, y, w, color=KINCHA, weight=0.5):
-    ln = slide.shapes.add_connector(1, Mm(x), Mm(y), Mm(x + w), Mm(y))
+    ln = slide.shapes.add_connector(1, Mm(to_mm(x=x)), Mm(to_mm(y=y)),
+                                    Mm(to_mm(x=x + w)), Mm(to_mm(y=y)))
     ln.line.color.rgb = rgb(color)
-    ln.line.width = Pt(weight)
+    ln.line.width = fpt(weight)
     st = ln._element.find(qn("p:style"))
     if st is not None:
         ln._element.remove(st)
@@ -150,9 +190,10 @@ def hline(slide, x, y, w, color=KINCHA, weight=0.5):
 
 
 def vline(slide, x, y, h, color=KINCHA, weight=0.5):
-    ln = slide.shapes.add_connector(1, Mm(x), Mm(y), Mm(x), Mm(y + h))
+    ln = slide.shapes.add_connector(1, Mm(to_mm(x=x)), Mm(to_mm(y=y)),
+                                    Mm(to_mm(x=x)), Mm(to_mm(y=y + h)))
     ln.line.color.rgb = rgb(color)
-    ln.line.width = Pt(weight)
+    ln.line.width = fpt(weight)
     st = ln._element.find(qn("p:style"))
     if st is not None:
         ln._element.remove(st)
@@ -229,6 +270,7 @@ PH_SEQ = [10]
 def add_pic_placeholder(layout, key, x, y, w, h, prompt):
     idx = PH_SEQ[0]
     PH_SEQ[0] += 1
+    ox, oy, ow, oh = box(x, y, w, h)
     sid = 100 + idx
     xml = f"""
 <p:sp xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
@@ -239,7 +281,7 @@ def add_pic_placeholder(layout, key, x, y, w, h, prompt):
     <p:nvPr><p:ph type="pic" sz="quarter" idx="{idx}"/></p:nvPr>
   </p:nvSpPr>
   <p:spPr>
-    <a:xfrm><a:off x="{Mm(x)}" y="{Mm(y)}"/><a:ext cx="{Mm(w)}" cy="{Mm(h)}"/></a:xfrm>
+    <a:xfrm><a:off x="{ox}" y="{oy}"/><a:ext cx="{ow}" cy="{oh}"/></a:xfrm>
     <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
     <a:solidFill><a:srgbClr val="{PH_FILL}"/></a:solidFill>
     <a:ln><a:noFill/></a:ln>
@@ -248,7 +290,7 @@ def add_pic_placeholder(layout, key, x, y, w, h, prompt):
     <a:bodyPr lIns="72000" tIns="72000" rIns="72000" bIns="72000" anchor="ctr"><a:normAutofit/></a:bodyPr>
     <a:lstStyle>
       <a:lvl1pPr marL="0" indent="0" algn="ctr"><a:buNone/>
-        <a:defRPr sz="900"><a:solidFill><a:srgbClr val="{SUMI}"/></a:solidFill>
+        <a:defRPr sz="{int(fpt(9).centipoints)}"><a:solidFill><a:srgbClr val="{SUMI}"/></a:solidFill>
           <a:latin typeface="{GOTHIC}"/><a:ea typeface="{GOTHIC}"/></a:defRPr>
       </a:lvl1pPr>
     </a:lstStyle>
@@ -289,8 +331,8 @@ PHOTOS_INNER = [
 # ------------------------------------------------------------------ プレゼン骨格
 def build_base():
     prs = Presentation()
-    prs.slide_width = Mm(SLIDE_W)
-    prs.slide_height = Mm(SLIDE_H)
+    prs.slide_width = Mm(OUT_SLIDE_W)
+    prs.slide_height = Mm(OUT_SLIDE_H)
 
     # テーマのフォントを和文書体に
     theme_part = None
@@ -364,11 +406,11 @@ def add_guides(prs):
     gid = 1
     for v in vert:
         g = etree.SubElement(gl, f"{{{p15}}}guide")
-        g.set("id", str(gid)); g.set("orient", "vert"); g.set("pos", str(u(v)))
+        g.set("id", str(gid)); g.set("orient", "vert"); g.set("pos", str(u(to_mm(x=v))))
         gid += 1
     for h in horz:
         g = etree.SubElement(gl, f"{{{p15}}}guide")
-        g.set("id", str(gid)); g.set("pos", str(u(h)))
+        g.set("id", str(gid)); g.set("pos", str(u(to_mm(y=h))))
         gid += 1
 
 
@@ -466,7 +508,7 @@ def build_outer(prs, layout):
     ], size=8.5, line=1.38, name="アクセス本文")
     for i, para in enumerate(acc.text_frame.paragraphs):  # グループの間を約2mm空ける
         if i and para.text in ("電車で", "町内の移動に", "駐車場"):
-            para.space_before = Pt(5.5)
+            para.space_before = fpt(5.5)
 
     # 連絡先ボックス：左＝連絡先（項目名と内容の2列で頭をそろえる）／右＝区切り線＋案内文＋QR
     by, bh = 196, 54
@@ -592,6 +634,7 @@ def build_inner(prs, layout):
 
 
 NOTES_OUTER = """【外面】左＝表4（裏表紙）／右＝表1（表紙）
+・第7版：仕上がりをA5二つ折り（開いてA4横 297×210mm、塗り足し込みのスライド 303×216mm）に変更。レイアウトは第6版のまま約0.82倍に縮小（文字・罫線も同率）。以下の第6版以前の寸法・文字サイズはB5時の値（例：写真01＝151.5×141mm、地図＝約59×54mm、QR＝約24mm、キャッチ＝18pt、「治部邸」＝45.8pt）。
 ・表1：写真01は塗り足しまで全面に。縦書きキャッチ「江戸の豪農屋敷に泊まる」は句読点なしの縦1行で、22pt・字間3pt（第6版）。短冊は使わず写真の上に直接置くので、写真の空や白壁など邪魔にならない位置へ移動して調整する。写真が暗い場合は文字を白にするか、薄い影を付ける。
 ・表1：施設名「治部邸」が主役。「岡山県久米南町」「農村型リゾートセンター」は灰色の小さな文字に下げ、「一日一組」の角印は施設名の右下に寄せて落款として一体のロゴにした（第4版）。「治部邸」の3文字は筆文字の題字（書家に依頼、または筆文字フォント）への差し替えを検討。
 ・第6版：キャッチを縦1行に／題字エリアを写真の下端と仕上がり線の中央に置き、「治部邸」を56ptに／表は縞をやめ、項目列に生成りの地＋横の細罫（上下は金茶、行の間は淡い金茶）。縦罫は線が増えて重くなるため使わない／利用時間の「休業日」を削除、予約表の「到着」を表の下の※注記に／連絡先は項目名と内容を2列に分けて頭をそろえ、右は区切り線＋案内文＋QRコードを並べて間延びを解消。
@@ -609,6 +652,7 @@ NOTES_OUTER = """【外面】左＝表4（裏表紙）／右＝表1（表紙）
 出典：jibutei.net／sites.google.com/site/jibuteikumenan／久米南町公式（治部邸、デマンド交通カッピーのりあい号）／岡山観光WEB"""
 
 NOTES_INNER = """【中面】左＝表2／右＝表3（表紙を開いて最初に見える見開き）
+・第7版：仕上がりをA5二つ折り（開いてA4横）に変更し、全体を約0.82倍に縮小。以下の第6版以前の寸法はB5時の値（例：写真04＝151.5×85.5mm、和室＝約131×41mm、間取り図＝各約63×36mm、見どころ写真＝各約31×20mm）。
 ・第4版（デザイン改善ドキュメントの優先度「高」を反映）：表2の見出しを短い「つかみ」に替え、本文を2段組に（1行約24字）。表3は和室を大きく1枚＋台所・浴室・寝室の3枚に。写真08は庭から寝室（ふとんを敷いた和室）に変更。見どころは写真をやめて文字の2×2にし、位置は表4の地図に載せる。見出しの角印（壱〜参）を廃止。
 ・表2の見出し「白壁の内に息づく、豪農の暮らし」は仮のコピー。差し替え可。
 ・表2：本文は久米南町公式の紹介文「ぶどう畑のひろがる久米南町山手地区の高原エリアに、白壁をめぐらし豪壮な屋敷門を構えた江戸時代の豪農の屋敷です。」および治部邸公式サイトのキャッチから引用・再構成。
@@ -660,7 +704,7 @@ def fill_dummies(slide, defs):
     by_name = {ph.name: ph for ph in slide.placeholders}
     for key, x, y, w, h, label in defs:
         ph = by_name["写真枠_" + key]
-        ph.insert_picture(dummy_image(key, w, h, label.split("　")[0]))
+        ph.insert_picture(dummy_image(key, w * SX, h * SY, label.split("　")[0]))
 
 
 # ------------------------------------------------------------------ main
@@ -672,7 +716,7 @@ def build(with_dummy):
     if with_dummy:
         fill_dummies(s1, PHOTOS_OUTER)
         fill_dummies(s2, PHOTOS_INNER)
-    prs.core_properties.title = "リゾートセンター治部邸 パンフレット ラフ（B5二つ折り）"
+    prs.core_properties.title = "リゾートセンター治部邸 パンフレット ラフ（A4二つ折り・仕上がりA5）"
     prs.core_properties.author = ""
     return prs
 
